@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace Lhsazevedo\Sh4ObjTest\Test;
 
+use Lhsazevedo\Sh4ObjTest\Simulator\Arguments\Struct;
 use Lhsazevedo\Sh4ObjTest\Simulator\Arguments\WildcardArgument;
 use Lhsazevedo\Sh4ObjTest\Simulator\CallingConventions\ArgumentType;
 use Lhsazevedo\Sh4ObjTest\Simulator\CallingConventions\CallingConvention;
 use Lhsazevedo\Sh4ObjTest\Simulator\CallingConventions\StackOffset;
+use Lhsazevedo\Sh4ObjTest\Simulator\CallingConventions\StructCallingConvention;
 use Lhsazevedo\Sh4ObjTest\Simulator\Exceptions\ExpectationException;
 use Lhsazevedo\Sh4ObjTest\Simulator\Simulator;
 use Lhsazevedo\Sh4ObjTest\Simulator\SuperH4\FloatingPointRegister;
@@ -27,6 +29,7 @@ class ArgumentVerifier
             is_int($expected) => $this->verifyInt($simulator, $convention, $expected, $readableName),
             is_float($expected) => $this->verifyFloat($simulator, $convention, $expected, $readableName),
             is_string($expected) => $this->verifyString($simulator, $convention, $expected, $readableName),
+            $expected instanceof Struct => $this->verifyStruct($simulator, $convention, $expected, $readableName),
             default => throw new \Exception("Unexpected argument type", 1),
         };
     }
@@ -123,5 +126,25 @@ class ArgumentVerifier
         $actualHex = bin2hex($actual);
         $expectedHex = bin2hex($expected);
         throw new ExpectationException("Unexpected char* argument for $readableName in $storage. Expected $expected (0x$expectedHex), got $actual (0x$actualHex)");
+    }
+
+    private function verifyStruct(Simulator $simulator, CallingConvention $convention, Struct $expected, string $readableName): void
+    {
+        if (!$convention instanceof StructCallingConvention) {
+            throw new \Exception(get_class($convention) . " does not support struct arguments");
+        }
+
+        $offset = $convention->takeStructStorage($expected->size)->offset;
+        $memory = $simulator->getMemory();
+        $address = $simulator->getRegister(15)->value + $offset;
+
+        $actual = bin2hex($memory->readBytes($address, $expected->size));
+        $expectedBytes = bin2hex($memory->readBytes($expected->address, $expected->size));
+
+        if ($actual === $expectedBytes) {
+            return;
+        }
+
+        throw new ExpectationException("Unexpected struct argument for $readableName in stack offset $offset ($address). Expected 0x$expectedBytes, got 0x$actual");
     }
 }

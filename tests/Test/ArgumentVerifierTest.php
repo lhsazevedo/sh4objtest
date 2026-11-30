@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Lhsazevedo\Sh4ObjTest\Tests\Test;
 
+use Lhsazevedo\Sh4ObjTest\Simulator\Arguments\Struct;
 use Lhsazevedo\Sh4ObjTest\Simulator\Arguments\WildcardArgument;
 use Lhsazevedo\Sh4ObjTest\Simulator\BinaryMemory;
 use Lhsazevedo\Sh4ObjTest\Simulator\CallingConventions\DefaultCallingConvention;
@@ -156,5 +157,35 @@ class ArgumentVerifierTest extends TestCase
         $this->expectExceptionMessage('Unexpected argument type');
 
         (new ArgumentVerifier())->verify($simulator, new DefaultCallingConvention(), null, 'fn');
+    }
+
+    public function testStructVerifyComparesTheStackSlotAndPadsItToFourBytes(): void
+    {
+        $this->expectNotToPerformAssertions();
+
+        $simulator = $this->simulator();
+        $memory = $simulator->getMemory();
+        $memory->writeBytes(0x100, "\x01\x02");
+        $memory->writeBytes(512, "\x01\x02");
+        $memory->writeUInt32(516, U32::of(5));
+        foreach ([1, 2, 3, 4] as $i => $value) {
+            $simulator->setRegister(4 + $i, U32::of($value));
+        }
+
+        $convention = new DefaultCallingConvention();
+        $verifier = new ArgumentVerifier();
+        foreach ([1, 2, 3, 4, new Struct(0x100, 2), 5] as $expected) {
+            $verifier->verify($simulator, $convention, $expected, 'fn');
+        }
+    }
+
+    public function testStructVerifyThrowsOnMismatchedBytes(): void
+    {
+        $simulator = $this->simulator();
+        $simulator->getMemory()->writeBytes(0x100, "\x01\x02");
+        $simulator->getMemory()->writeBytes(512, "\x01\x03");
+
+        $this->expectException(ExpectationException::class);
+        (new ArgumentVerifier())->verify($simulator, new DefaultCallingConvention(), new Struct(0x100, 2), 'fn');
     }
 }

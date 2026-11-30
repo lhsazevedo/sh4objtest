@@ -5,15 +5,16 @@ declare(strict_types=1);
 namespace Lhsazevedo\Sh4ObjTest\Test\Expectations;
 
 use Lhsazevedo\Sh4ObjTest\Simulator\Arguments\LocalArgument;
+use Lhsazevedo\Sh4ObjTest\Simulator\Arguments\Struct;
 use Lhsazevedo\Sh4ObjTest\Simulator\Arguments\WildcardArgument;
 use Lhsazevedo\Sh4ObjTest\Simulator\CallingConventions\CallingConvention;
 
 class CallExpectation extends AbstractExpectation
 {
-    /** @var array<int|float|string|WildcardArgument|LocalArgument> */
+    /** @var array<int|float|string|Struct|WildcardArgument|LocalArgument> */
     public array $parameters = [];
 
-    public int|float|null $return = null;
+    public int|float|Struct|null $return = null;
 
     public ?\Closure $callback = null;
 
@@ -26,13 +27,13 @@ class CallExpectation extends AbstractExpectation
         public int $address,
     ) {}
 
-    public function with(int|float|string|WildcardArgument|LocalArgument ...$parameters): self
+    public function with(int|float|string|Struct|WildcardArgument|LocalArgument ...$parameters): self
     {
         $this->parameters = $parameters;
         return $this;
     }
 
-    public function andReturn(int|float $value): self
+    public function andReturn(int|float|Struct $value): self
     {
         $this->return = $value;
         return $this;

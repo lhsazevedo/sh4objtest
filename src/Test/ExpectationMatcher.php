@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Lhsazevedo\Sh4ObjTest\Test;
 
+use Lhsazevedo\Sh4ObjTest\Simulator\Arguments\Struct;
 use Lhsazevedo\Sh4ObjTest\Simulator\CallingConventions\DefaultCallingConvention;
+use Lhsazevedo\Sh4ObjTest\Simulator\CallingConventions\StructCallingConvention;
 use Lhsazevedo\Sh4ObjTest\Simulator\CallingConventions\VariadicCallingConvention;
 use Lhsazevedo\Sh4ObjTest\Simulator\Exceptions\ExpectationException;
 use Lhsazevedo\Sh4ObjTest\Simulator\Simulator;
@@ -323,10 +325,19 @@ class ExpectationMatcher
             throw new ExpectationException("Unexpected call to $readableName at " . dechex($simulator->getPc()) . ", expecting $expectation->name");
         }
 
-        if ($expectation->parameters) {
+        $returnArea = null;
+        if ($expectation->parameters || $expectation->return instanceof Struct) {
             $convention = $expectation->convention
                 ?? ($expectation->name !== null ? ($this->defaultConventions[$expectation->name] ?? null) : null)
                 ?? new DefaultCallingConvention();
+
+            if ($expectation->return instanceof Struct) {
+                if (!$convention instanceof StructCallingConvention) {
+                    throw new \Exception(get_class($convention) . " does not support struct returns, but andReturn() was given a struct for $readableName");
+                }
+                $offset = $convention->takeReturnAreaStorage()->offset;
+                $returnArea = $simulator->getMemory()->readUInt32($simulator->getRegister(15)->value + $offset)->value;
+            }
 
             if ($expectation->variadicFixed !== null) {
                 if (!$convention instanceof VariadicCallingConvention) {
@@ -349,11 +360,14 @@ class ExpectationMatcher
             $callback($expectation->parameters);
         }
 
-        if ($expectation->return !== null) {
-            match (gettype($expectation->return)) {
-                "integer" => $simulator->setRegister(0, U32::of($expectation->return & 0xffffffff)),
-                "double" => $simulator->setFloatRegister(0, $expectation->return),
-            };
+        $return = $expectation->return;
+        if ($return instanceof Struct) {
+            $memory = $simulator->getMemory();
+            $memory->writeBytes($returnArea, $memory->readBytes($return->address, $return->size));
+        } elseif (is_int($return)) {
+            $simulator->setRegister(0, U32::of($return & 0xffffffff));
+        } elseif (is_float($return)) {
+            $simulator->setFloatRegister(0, $return);
         }
 
         ($this->onFulfilled)("Called " . $readableName . '(0x'. dechex($target) . ")");

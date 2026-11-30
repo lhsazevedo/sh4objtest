@@ -4,17 +4,35 @@ declare(strict_types=1);
 
 namespace Lhsazevedo\Sh4ObjTest\Test;
 
+use Lhsazevedo\Sh4ObjTest\Simulator\Arguments\Struct;
 use Lhsazevedo\Sh4ObjTest\Simulator\Exceptions\ExpectationException;
 use Lhsazevedo\Sh4ObjTest\Simulator\Simulator;
 
 class ReturnValueVerifier
 {
     /**
-     * Verifies R0 (int) or FR0 (float) against $expected, and returns a
-     * human-readable "Returned ..." message for the fulfilled expectation.
+     * Verifies R0 (int), FR0 (float) or the return area (struct) against
+     * $expected, and returns a human-readable "Returned ..." message for the
+     * fulfilled expectation.
      */
-    public function verify(Simulator $simulator, int|float $expected): string
+    public function verify(Simulator $simulator, int|float|Struct $expected, ?int $returnArea = null): string
     {
+        if ($expected instanceof Struct) {
+            if ($returnArea === null) {
+                throw new \LogicException('A struct return needs the return area');
+            }
+
+            $memory = $simulator->getMemory();
+            $actual = bin2hex($memory->readBytes($returnArea, $expected->size));
+            $expectedBytes = bin2hex($memory->readBytes($expected->address, $expected->size));
+
+            if ($actual !== $expectedBytes) {
+                throw new ExpectationException("Unexpected returned struct 0x$actual, expecting 0x$expectedBytes");
+            }
+
+            return "Returned struct 0x$expectedBytes";
+        }
+
         if (is_int($expected)) {
             $actual = $simulator->getRegister(0);
 

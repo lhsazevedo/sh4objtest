@@ -140,4 +140,24 @@ class DefaultCallingConventionTest extends TestCase
         $this->assertInstanceOf(StackOffset::class, $storage);
         $this->assertSame(0, $storage->offset);
     }
+
+    public function testReturnAreaThenStructsTakeStackSlotsRoundedToFourBytes(): void
+    {
+        $convention = new DefaultCallingConvention();
+
+        $this->assertSame(0, $convention->takeReturnAreaStorage()->offset);
+        $this->assertSame(GeneralRegister::R4, $convention->takeArgumentStorage(ArgumentType::General));
+        $this->assertSame(4, $convention->takeStructStorage(6)->offset);
+        $this->assertSame(12, $convention->takeStructStorage(4)->offset);
+        $this->assertSame(GeneralRegister::R5, $convention->takeArgumentStorage(ArgumentType::General));
+    }
+
+    public function testReturnAreaAfterAStackArgumentThrows(): void
+    {
+        $convention = new DefaultCallingConvention();
+        $convention->takeStructStorage(4);
+
+        $this->expectException(\LogicException::class);
+        $convention->takeReturnAreaStorage();
+    }
 }

@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace Lhsazevedo\Sh4ObjTest\Test\Expectations;
 
+use Lhsazevedo\Sh4ObjTest\Simulator\Arguments\Struct;
+
 class CallCommand extends AbstractExpectation
 {
-    /** @var array<int|float> */
+    /** @var array<int|float|Struct> */
     public array $arguments = [];
 
     public ?int $variadicFixed = null;
@@ -15,7 +17,7 @@ class CallCommand extends AbstractExpectation
         public string $symbol,
     ) {}
 
-    public function with(int|float ...$arguments): self
+    public function with(int|float|Struct ...$arguments): self
     {
         $this->arguments = $arguments;
         return $this;

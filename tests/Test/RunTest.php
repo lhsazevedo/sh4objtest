@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Lhsazevedo\Sh4ObjTest\Tests\Test;
 
+use Lhsazevedo\Sh4ObjTest\Simulator\Arguments\Struct;
 use Lhsazevedo\Sh4ObjTest\Simulator\Exceptions\ExpectationException;
 use Lhsazevedo\Sh4ObjTest\Simulator\Symbol;
 use Lhsazevedo\Sh4ObjTest\Simulator\SymbolTable;
@@ -13,6 +14,7 @@ use Lhsazevedo\Sh4ObjTest\Test\Expectations\CallCommand;
 use Lhsazevedo\Sh4ObjTest\Test\Expectations\CallExpectation;
 use Lhsazevedo\Sh4ObjTest\Test\Expectations\ReturnExpectation;
 use Lhsazevedo\Sh4ObjTest\Test\LinkedProgram;
+use Lhsazevedo\Sh4ObjTest\Test\MemoryInitialization;
 use Lhsazevedo\Sh4ObjTest\Test\NullEventListener;
 use Lhsazevedo\Sh4ObjTest\Test\Run;
 use Lhsazevedo\Sh4ObjTest\Test\TestCaseDTO;
@@ -274,6 +276,48 @@ class RunTest extends TestCase
         );
     }
 
+    public function testStructArgumentIsCopiedToTheStackAndTakesNoRegister(): void
+    {
+        $this->expectNotToPerformAssertions();
+
+        // MOV.L @(4,R15),R0; ADD R5,R0; RTS; NOP
+        $this->runWithMemory(
+            ['_f' => 0],
+            [0x50f1, 0x305c, 0x000b, 0x0009],
+            [new MemoryInitialization(32, 0x1000, 0x11223344), new MemoryInitialization(32, 0x1004, 0x55667788)],
+            (new CallCommand('_f'))->with(1, new Struct(0x1000, 8), 2),
+            new ReturnExpectation(0x5566778a),
+        );
+    }
+
+    public function testStructReturnAreaAddressIsBelowTheStackArguments(): void
+    {
+        $this->expectNotToPerformAssertions();
+
+        // MOV.L @R15,R1; MOV.L @(4,R15),R0; RTS; MOV.L R0,@R1
+        $this->runWithMemory(
+            ['_f' => 0],
+            [0x61f2, 0x50f1, 0x000b, 0x2102],
+            [new MemoryInitialization(32, 0x1000, 5)],
+            (new CallCommand('_f'))->with(1, 2, 3, 4, 5),
+            new ReturnExpectation(new Struct(0x1000, 4)),
+        );
+    }
+
+    public function testStructReturnMismatchThrows(): void
+    {
+        $this->expectException(ExpectationException::class);
+
+        // MOV.L @R15,R1; MOV.L @(4,R15),R0; RTS; MOV.L R0,@R1
+        $this->runWithMemory(
+            ['_f' => 0],
+            [0x61f2, 0x50f1, 0x000b, 0x2102],
+            [new MemoryInitialization(32, 0x1000, 6)],
+            (new CallCommand('_f'))->with(1, 2, 3, 4, 5),
+            new ReturnExpectation(new Struct(0x1000, 4)),
+        );
+    }
+
     /**
      * @param int[] $code
      * @param array<int|float> $arguments
@@ -294,6 +338,16 @@ class RunTest extends TestCase
      */
     private function runExpectations(array $entries, array $code, AbstractExpectation ...$expectations): void
     {
+        $this->runWithMemory($entries, $code, [], ...$expectations);
+    }
+
+    /**
+     * @param array<string, int> $entries
+     * @param int[] $code
+     * @param MemoryInitialization[] $initializations
+     */
+    private function runWithMemory(array $entries, array $code, array $initializations, AbstractExpectation ...$expectations): void
+    {
         $symbols = new SymbolTable();
         foreach ($entries as $name => $address) {
             $symbols->addSymbol(new Symbol($name, U32::of($address), callable: true));
@@ -312,7 +366,7 @@ class RunTest extends TestCase
                 name: 'test',
                 objectFile: '',
                 linkedProgram: $program,
-                initializations: [],
+                initializations: $initializations,
                 testRelocations: [],
                 expectations: $expectations,
                 defaultCallbacks: [],

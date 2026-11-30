@@ -7,7 +7,7 @@ namespace Lhsazevedo\Sh4ObjTest\Simulator\CallingConventions;
 use Lhsazevedo\Sh4ObjTest\Simulator\SuperH4\FloatingPointRegister;
 use Lhsazevedo\Sh4ObjTest\Simulator\SuperH4\GeneralRegister;
 
-class DefaultCallingConvention implements CallingConvention, VariadicCallingConvention
+class DefaultCallingConvention implements CallingConvention, VariadicCallingConvention, StructCallingConvention
 {
     /** @var GeneralRegister[] */
     private array $generalRegisters = [
@@ -31,7 +31,8 @@ class DefaultCallingConvention implements CallingConvention, VariadicCallingConv
 
     private int $generalIndex = 0;
     private int $floatIndex = 0;
-    private int $stackIndex = 0;
+    private int $stackArguments = 0;
+    private int $stackOffset = 0;
     private ?int $variadicFixed = null;
 
     public function variadic(int $fixed): static
@@ -46,6 +47,21 @@ class DefaultCallingConvention implements CallingConvention, VariadicCallingConv
             ArgumentType::General => $this->takeStorage($this->generalRegisters, $this->generalIndex),
             ArgumentType::FloatingPoint => $this->takeStorage($this->floatRegisters, $this->floatIndex),
         };
+    }
+
+    public function takeStructStorage(int $size): StackOffset
+    {
+        return $this->takeStackStorage($size);
+    }
+
+    public function takeReturnAreaStorage(): StackOffset
+    {
+        if ($this->stackOffset !== 0) {
+            throw new \LogicException('The return area slot must be taken before the stack arguments');
+        }
+
+        $this->stackOffset = 4;
+        return new StackOffset(0);
     }
 
     public function takeArgumentStorageForValue(mixed $value): GeneralRegister|FloatingPointRegister|StackOffset
@@ -75,12 +91,16 @@ class DefaultCallingConvention implements CallingConvention, VariadicCallingConv
 
     private function argumentIndex(): int
     {
-        return $this->generalIndex + $this->floatIndex + $this->stackIndex;
+        return $this->generalIndex + $this->floatIndex + $this->stackArguments;
     }
 
-    private function takeStackStorage(): StackOffset
+    private function takeStackStorage(int $size = 4): StackOffset
     {
-        return new StackOffset(4 * $this->stackIndex++);
+        $offset = $this->stackOffset;
+        $this->stackOffset += ($size + 3) & ~3;
+        $this->stackArguments++;
+
+        return new StackOffset($offset);
     }
 }
 

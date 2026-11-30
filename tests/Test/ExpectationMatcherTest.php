@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Lhsazevedo\Sh4ObjTest\Tests\Test;
 
+use Lhsazevedo\Sh4ObjTest\Simulator\Arguments\Struct;
 use Lhsazevedo\Sh4ObjTest\Simulator\BinaryMemory;
 use Lhsazevedo\Sh4ObjTest\Simulator\Exceptions\ExpectationException;
 use Lhsazevedo\Sh4ObjTest\Simulator\Simulator;
@@ -261,5 +262,29 @@ class ExpectationMatcherTest extends TestCase
         $shouldStop = $matcher->matchBranch($simulator, new ControlFlowOperation(0, 0xB000, U32::of(0x1000)), 0);
 
         $this->assertFalse($shouldStop);
+    }
+
+    public function testOnBranchWritesAMockedStructReturnThroughTheCallersArea(): void
+    {
+        $symbols = new SymbolTable();
+        $symbols->addSymbol(new Symbol('f', U32::of(0x1000), callable: true));
+
+        $simulator = $this->simulator();
+        $memory = $simulator->getMemory();
+        foreach ([1, 2, 3, 4] as $i => $value) {
+            $simulator->setRegister(4 + $i, U32::of($value));
+        }
+        // The area's address, then the 5th argument
+        $memory->writeUInt32(512, U32::of(0x100));
+        $memory->writeUInt32(516, U32::of(5));
+        $memory->writeBytes(0x300, 'abcd');
+
+        $expectation = (new CallExpectation('f', 0x1000))
+            ->with(1, 2, 3, 4, 5)
+            ->andReturn(new Struct(0x300, 4));
+        $this->matcher([$expectation], $symbols)
+            ->matchBranch($simulator, new ControlFlowOperation(0, 0xB000, U32::of(0x1000)), 0);
+
+        $this->assertSame('abcd', $memory->readBytes(0x100, 4));
     }
 }

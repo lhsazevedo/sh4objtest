@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Lhsazevedo\Sh4ObjTest;
 
 use Lhsazevedo\Sh4ObjTest\Parser\ParsedObject;
+use Lhsazevedo\Sh4ObjTest\Simulator\Arguments\Struct;
 use Lhsazevedo\Sh4ObjTest\Simulator\Arguments\WildcardArgument;
 use Lhsazevedo\Sh4ObjTest\Simulator\CallingConventions\CallingConvention;
 use Lhsazevedo\Sh4ObjTest\Test\Entry;
@@ -289,6 +290,11 @@ class TestCase
         return $cur;
     }
 
+    protected function allocStruct(int $size): Struct
+    {
+        return new Struct($this->alloc($size), $size);
+    }
+
     public function call(string $name): CallCommand
     {
         if ($this->entry->symbol) {
@@ -353,7 +359,7 @@ class TestCase
         return $this;
     }
 
-    protected function shouldReturn(int|float $value): void
+    protected function shouldReturn(int|float|Struct $value): void
     {
         $this->expectations[] = new ReturnExpectation($value);
     }

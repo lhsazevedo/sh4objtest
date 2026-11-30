@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace Lhsazevedo\Sh4ObjTest\Test;
 
+use Lhsazevedo\Sh4ObjTest\Simulator\Arguments\Struct;
 use Lhsazevedo\Sh4ObjTest\Simulator\BinaryMemory;
 use Lhsazevedo\Sh4ObjTest\Simulator\CallingConventions\CallingConvention;
 use Lhsazevedo\Sh4ObjTest\Simulator\CallingConventions\DefaultCallingConvention;
+use Lhsazevedo\Sh4ObjTest\Simulator\CallingConventions\StructCallingConvention;
 use Lhsazevedo\Sh4ObjTest\Simulator\Simulator;
 use Lhsazevedo\Sh4ObjTest\Simulator\Types\U16;
 use Lhsazevedo\Sh4ObjTest\Simulator\Types\U32;
@@ -123,8 +125,13 @@ class Run
             if ($command->variadicFixed !== null) {
                 $convention->variadic($command->variadicFixed);
             }
-            $this->setupArguments($simulator, $convention, $command->arguments);
             $this->matcher->shift();
+            $returnArea = $this->setupArguments(
+                $simulator,
+                $convention,
+                $command->arguments,
+                $this->structReturn(),
+            );
             // An unmocked local call runs, and its RTS returns elsewhere
             $returnAddress = $simulator->getPr();
 
@@ -199,7 +206,7 @@ class Run
             if ($returnExpectation && ($returnExpectation instanceof ReturnExpectation)) {
                 $this->matcher->shift();
 
-                $message = $this->returnValueVerifier->verify($simulator, $returnExpectation->value);
+                $message = $this->returnValueVerifier->verify($simulator, $returnExpectation->value, $returnArea);
                 $this->fulfilled($message);
             }
         } while ($this->matcher->peek() instanceof CallCommand);
@@ -238,17 +245,56 @@ class Run
         return ucfirst(strtolower($name));
     }
 
+    /** The struct the entry call is expected to return, if it returns one. */
+    private function structReturn(): ?Struct
+    {
+        foreach ($this->matcher->remaining() as $expectation) {
+            if ($expectation instanceof CallCommand) {
+                return null;
+            }
+
+            if ($expectation instanceof ReturnExpectation) {
+                return $expectation->value instanceof Struct ? $expectation->value : null;
+            }
+        }
+
+        return null;
+    }
+
     /**
-     * @param array<int|float> $arguments
+     * Sets up the entry call as an SHC caller would, and returns the address
+     * of the area a struct return is written to.
+     *
+     * @param array<int|float|Struct> $arguments
      */
     private function setupArguments(
         Simulator $simulator,
         CallingConvention $convention,
         array $arguments,
-    ): void
+        ?Struct $returns,
+    ): ?int
     {
+        $memory = $simulator->getMemory();
+
+        /** @var array<int, string> $stack bytes by offset from the new R15 */
         $stack = [];
+        $returnArea = null;
+
+        if ($returns !== null) {
+            // The caller's frame holds the area, above the arguments
+            $returnArea = $simulator->getRegister(15)->value - self::slotSize($returns->size);
+            $simulator->setRegister(15, U32::of($returnArea));
+            $storage = self::structConvention($convention)->takeReturnAreaStorage();
+            $stack[$storage->offset] = pack('V', $returnArea);
+        }
+
         foreach ($arguments as $argument) {
+            if ($argument instanceof Struct) {
+                $storage = self::structConvention($convention)->takeStructStorage($argument->size);
+                $stack[$storage->offset] = $memory->readBytes($argument->address, $argument->size);
+                continue;
+            }
+
             $storage = $convention->takeArgumentStorageForValue($argument);
 
             if ($storage instanceof GeneralRegister) {
@@ -261,17 +307,38 @@ class Run
                 continue;
             }
 
-            $stack[$storage->offset] = is_float($argument)
+            $stack[$storage->offset] = pack('V', is_float($argument)
                 ? unpack('L', pack('f', $argument))[1]
-                : $argument & U32::MAX_VALUE;
+                : $argument & U32::MAX_VALUE);
+        }
+
+        $size = 0;
+        foreach ($stack as $offset => $bytes) {
+            $size = max($size, $offset + self::slotSize(strlen($bytes)));
         }
 
         // The first stack argument sits at @(0,R15)
-        $stackPointer = $simulator->getRegister(15)->sub(4 * count($stack));
-        foreach ($stack as $offset => $value) {
-            $simulator->getMemory()->writeUInt32($stackPointer->value + $offset, U32::of($value));
+        $stackPointer = $simulator->getRegister(15)->value - $size;
+        foreach ($stack as $offset => $bytes) {
+            $memory->writeBytes($stackPointer + $offset, $bytes);
         }
-        $simulator->setRegister(15, $stackPointer);
+        $simulator->setRegister(15, U32::of($stackPointer));
+
+        return $returnArea;
+    }
+
+    private static function slotSize(int $size): int
+    {
+        return ($size + 3) & ~3;
+    }
+
+    private static function structConvention(CallingConvention $convention): StructCallingConvention
+    {
+        if (!$convention instanceof StructCallingConvention) {
+            throw new \Exception(get_class($convention) . " does not support struct arguments or returns");
+        }
+
+        return $convention;
     }
 
     /**
