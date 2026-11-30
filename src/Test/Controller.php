@@ -13,7 +13,7 @@ namespace Lhsazevedo\Sh4ObjTest\Test;
  */
 class Controller
 {
-    /** @var array<int, array{proc: resource, stdin: resource, stdout: resource, stderr: resource, item: ?array{testFile: string, objectFile: string}, stderrLog: string}> */
+    /** @var array<int, array{proc: resource, stdin: resource, stdout: resource, stderr: resource, item: ?array{testFile: string, objectFile: string}, lastWords: ?string}> */
     private array $workers = [];
 
     public function __construct(
@@ -114,7 +114,8 @@ class Controller
                     // Died mid-file (PHP fatal, OOM, signal): blame its file and
                     // replace it.
                     $item = $this->workers[$i]['item'];
-                    $recordError($item['testFile'], $item['objectFile'], $this->reap($i));
+                    $status = $this->reap($i);
+                    $recordError($item['testFile'], $item['objectFile'], $this->workers[$i]['lastWords'] ?? "Worker exited with status {$status}");
                     $this->workers[$i] = $this->spawnWorker();
 
                     if ($this->failFast) {
@@ -134,6 +135,13 @@ class Controller
                 /** @var array<string, mixed> */
                 $message = json_decode($line, true);
                 $type = $message['type'] ?? null;
+
+                if ($type === 'crashed') {
+                    // It waits for us to hang up before exiting.
+                    $this->workers[$i]['lastWords'] = (string) $message['message'];
+                    stream_socket_shutdown($this->workers[$i]['stdin'], STREAM_SHUT_WR);
+                    continue;
+                }
 
                 if ($type !== 'file_result' && $type !== 'error') {
                     continue;
@@ -195,7 +203,7 @@ class Controller
         return $result;
     }
 
-    /** @return array{proc: resource, stdin: resource, stdout: resource, stderr: resource, item: ?array{testFile: string, objectFile: string}, stderrLog: string} */
+    /** @return array{proc: resource, stdin: resource, stdout: resource, stderr: resource, item: ?array{testFile: string, objectFile: string}, lastWords: ?string} */
     private function spawnWorker(): array
     {
         // Windows can't select on or unblock pipes; sockets work everywhere.
@@ -216,36 +224,29 @@ class Controller
         // deadlock the controller, which only stream_selects on stdout.
         stream_set_blocking($pipes[2], false);
 
-        return ['proc' => $proc, 'stdin' => $pipes[0], 'stdout' => $pipes[1], 'stderr' => $pipes[2], 'item' => null, 'stderrLog' => ''];
+        return ['proc' => $proc, 'stdin' => $pipes[0], 'stdout' => $pipes[1], 'stderr' => $pipes[2], 'item' => null, 'lastWords' => null];
     }
 
-    /** Closes a dead worker; returns why it died: what it last wrote to STDERR, or its exit status. */
-    private function reap(int $i): string
+    /** Closes a dead worker; returns its exit status. */
+    private function reap(int $i): int
     {
         $worker = $this->workers[$i];
 
-        // It has exited, so this reads to EOF without blocking for long.
-        stream_set_blocking($worker['stderr'], true);
-        $chunk = (string) stream_get_contents($worker['stderr']);
-        fwrite(STDERR, $chunk);
-        $log = trim($worker['stderrLog'] . $chunk);
-
-        @fclose($worker['stdin']);
+        fwrite(STDERR, (string) @stream_get_contents($worker['stderr']));
+        fclose($worker['stdin']);
         fclose($worker['stdout']);
         fclose($worker['stderr']);
-        $status = proc_close($worker['proc']);
 
-        return $log !== '' ? $log : "Worker exited with status {$status}";
+        return proc_close($worker['proc']);
     }
 
     /** Forwards worker STDERR (PHP warnings, uncaught fatals) and keeps its pipe drained. */
     private function drainStderr(): void
     {
-        foreach ($this->workers as $i => $worker) {
+        foreach ($this->workers as $worker) {
             $chunk = @stream_get_contents($worker['stderr']);
             if ($chunk !== false && $chunk !== '') {
                 fwrite(STDERR, $chunk);
-                $this->workers[$i]['stderrLog'] .= $chunk;
             }
         }
     }
@@ -259,7 +260,6 @@ class Controller
         }
 
         $this->workers[$i]['item'] = $item;
-        $this->workers[$i]['stderrLog'] = '';
 
         fwrite($this->workers[$i]['stdin'], json_encode([
             'type' => 'run',

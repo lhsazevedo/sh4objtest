@@ -23,6 +23,8 @@ use Symfony\Component\Console\Output\OutputInterface;
 )]
 class WorkerCommand extends Command
 {
+    private bool $running = false;
+
     public function execute(InputInterface $input, OutputInterface $output): int
     {
         // Nothing but JSON result lines may reach STDOUT, or the protocol
@@ -32,14 +34,26 @@ class WorkerCommand extends Command
             return true;
         });
 
-        // A fatal error kills the worker; the controller reports its STDERR.
         ini_set('display_errors', 'stderr');
-        ini_set('log_errors', '0');
 
         $stdin = fopen('php://stdin', 'r');
         if ($stdin === false) {
             return Command::FAILURE;
         }
+
+        // A fatal error kills the worker mid-file: say why before dying.
+        register_shutdown_function(function () use ($stdin): void {
+            $fatal = Runner::fatalError();
+            if (!$this->running || $fatal === null) {
+                return;
+            }
+
+            $this->send(['type' => 'crashed', 'message' => $fatal]);
+
+            // Windows drops what a process wrote just before exiting, so
+            // wait for the controller to hang up first.
+            while (fgets($stdin) !== false);
+        });
 
         while (($line = fgets($stdin)) !== false) {
             $line = trim($line);
@@ -58,6 +72,7 @@ class WorkerCommand extends Command
                 continue;
             }
 
+            $this->running = true;
             $this->runItem(
                 (string) $message['testFile'],
                 (string) $message['objectFile'],
@@ -65,6 +80,7 @@ class WorkerCommand extends Command
                 (bool) ($message['failFast'] ?? false),
                 (array) ($message['callBlocklist'] ?? []),
             );
+            $this->running = false;
         }
 
         fclose($stdin);

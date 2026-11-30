@@ -205,6 +205,17 @@ class Runner
         return $this->finishSuite();
     }
 
+    /** The fatal error ending the process, if any; for shutdown functions. */
+    public static function fatalError(): ?string
+    {
+        $error = error_get_last();
+        if ($error === null || !($error['type'] & (E_ERROR | E_PARSE | E_CORE_ERROR | E_COMPILE_ERROR | E_USER_ERROR))) {
+            return null;
+        }
+
+        return "{$error['message']} in {$error['file']}:{$error['line']}";
+    }
+
     private function recordError(string $message): void
     {
         ['testFile' => $testFile, 'objectFile' => $objectFile] = $this->currentItem;

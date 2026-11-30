@@ -106,12 +106,8 @@ class SuiteCommand extends Command
             // off --format=json's stdout.
             ini_set('display_errors', 'stderr');
             register_shutdown_function(function () use ($runner, $output, $format, $input, $shouldTrackCoverage, $coverageFull, $sourcePaths, $suiteDir): void {
-                $error = error_get_last();
-                if ($error === null || !($error['type'] & (E_ERROR | E_PARSE | E_CORE_ERROR | E_COMPILE_ERROR | E_USER_ERROR))) {
-                    return;
-                }
-
-                $result = $runner->abortSuite("{$error['message']} in {$error['file']}:{$error['line']}");
+                $fatal = Runner::fatalError();
+                $result = $fatal !== null ? $runner->abortSuite($fatal) : null;
                 if ($result !== null) {
                     $this->printResult($output, $result, $format, $input->getOption('output'), $shouldTrackCoverage, $coverageFull, $sourcePaths, $suiteDir);
                 }

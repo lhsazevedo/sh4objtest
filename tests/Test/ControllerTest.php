@@ -33,4 +33,26 @@ class ControllerTest extends TestCase
         sort($ran);
         $this->assertSame(['a.php', 'b.php', 'c.php', 'd.php', 'e.php'], $ran);
     }
+
+    public function testADeadWorkersFileFailsAndTheRestStillRun(): void
+    {
+        $controller = new Controller(
+            events: new NullEventListener(),
+            binPath: __DIR__ . '/Fixtures/stub-worker.php',
+            workerCount: 1,
+            shouldTrackCoverage: false,
+            failFast: false,
+            callBlocklist: [],
+        );
+
+        $result = $controller->run([
+            ['testFile' => 'die.php', 'objectFile' => 'a.obj'],
+            ['testFile' => 'b.php', 'objectFile' => 'b.obj'],
+        ]);
+
+        $this->assertFalse($result->success);
+        $this->assertSame(['die.php', 'b.php'], array_column($result->files, 'testFile'));
+        $this->assertSame('Worker exited with status 3', $result->files[0]['error']);
+        $this->assertTrue($result->files[1]['success']);
+    }
 }
