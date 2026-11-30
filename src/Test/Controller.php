@@ -13,7 +13,7 @@ namespace Lhsazevedo\Sh4ObjTest\Test;
  */
 class Controller
 {
-    /** @var array<int, array{proc: resource, stdin: resource, stdout: resource, stderr: resource, busy: bool}> */
+    /** @var array<int, array{proc: resource, stdin: resource, stdout: resource, stderr: resource, item: ?array{testFile: string, objectFile: string}, stderrLog: string}> */
     private array $workers = [];
 
     public function __construct(
@@ -58,6 +58,20 @@ class Controller
         $success = true;
         $aborted = false;
 
+        $recordError = function (string $testFile, string $objectFile, string $errorMessage) use (&$files, &$success): void {
+            $this->events->onFileStarted($testFile, $objectFile);
+            $this->events->onFileError($testFile, $objectFile, $errorMessage);
+            $success = false;
+            $files[] = [
+                'testFile' => $testFile,
+                'objectFile' => $objectFile,
+                'success' => false,
+                'tests' => [],
+                'error' => $errorMessage,
+            ];
+            $this->events->onFileFinished($testFile, $objectFile, false);
+        };
+
         $this->events->onSuiteStarted(count($workItems));
 
         $count = max(1, min($this->workerCount, count($queue)));
@@ -72,7 +86,7 @@ class Controller
         while ($this->anyBusy()) {
             $watched = [];
             foreach ($this->workers as $i => $worker) {
-                if ($worker['busy']) {
+                if ($worker['item'] !== null) {
                     $watched[$i] = $worker['stdout'];
                 }
             }
@@ -97,9 +111,18 @@ class Controller
 
                 $line = fgets($stream);
                 if ($line === false) {
-                    // Worker died without sending a result.
-                    $this->workers[$i]['busy'] = false;
-                    $success = false;
+                    // Died mid-file (PHP fatal, OOM, signal): blame its file and
+                    // replace it.
+                    $item = $this->workers[$i]['item'];
+                    $recordError($item['testFile'], $item['objectFile'], $this->reap($i));
+                    $this->workers[$i] = $this->spawnWorker();
+
+                    if ($this->failFast) {
+                        $aborted = true;
+                        break 2;
+                    }
+
+                    $this->dispatchNext($i, $queue);
                     continue;
                 }
 
@@ -119,21 +142,11 @@ class Controller
                 $testFile = (string) $message['testFile'];
                 $objectFile = (string) $message['objectFile'];
 
-                $this->events->onFileStarted($testFile, $objectFile);
-
                 if ($type === 'error') {
-                    $errorMessage = (string) $message['message'];
-                    $this->events->onFileError($testFile, $objectFile, $errorMessage);
-                    $success = false;
-                    $files[] = [
-                        'testFile' => $testFile,
-                        'objectFile' => $objectFile,
-                        'success' => false,
-                        'tests' => [],
-                        'error' => $errorMessage,
-                    ];
-                    $this->events->onFileFinished($testFile, $objectFile, false);
+                    $recordError($testFile, $objectFile, (string) $message['message']);
                 } else {
+                    $this->events->onFileStarted($testFile, $objectFile);
+
                     $fileSuccess = (bool) $message['success'];
                     if (!$fileSuccess) {
                         $success = false;
@@ -168,7 +181,7 @@ class Controller
                     break 2;
                 }
 
-                $this->workers[$i]['busy'] = false;
+                $this->workers[$i]['item'] = null;
                 $this->dispatchNext($i, $queue);
             }
         }
@@ -182,7 +195,7 @@ class Controller
         return $result;
     }
 
-    /** @return array{proc: resource, stdin: resource, stdout: resource, stderr: resource, busy: bool} */
+    /** @return array{proc: resource, stdin: resource, stdout: resource, stderr: resource, item: ?array{testFile: string, objectFile: string}, stderrLog: string} */
     private function spawnWorker(): array
     {
         // Windows can't select on or unblock pipes; sockets work everywhere.
@@ -203,16 +216,36 @@ class Controller
         // deadlock the controller, which only stream_selects on stdout.
         stream_set_blocking($pipes[2], false);
 
-        return ['proc' => $proc, 'stdin' => $pipes[0], 'stdout' => $pipes[1], 'stderr' => $pipes[2], 'busy' => false];
+        return ['proc' => $proc, 'stdin' => $pipes[0], 'stdout' => $pipes[1], 'stderr' => $pipes[2], 'item' => null, 'stderrLog' => ''];
+    }
+
+    /** Closes a dead worker; returns why it died: what it last wrote to STDERR, or its exit status. */
+    private function reap(int $i): string
+    {
+        $worker = $this->workers[$i];
+
+        // It has exited, so this reads to EOF without blocking for long.
+        stream_set_blocking($worker['stderr'], true);
+        $chunk = (string) stream_get_contents($worker['stderr']);
+        fwrite(STDERR, $chunk);
+        $log = trim($worker['stderrLog'] . $chunk);
+
+        @fclose($worker['stdin']);
+        fclose($worker['stdout']);
+        fclose($worker['stderr']);
+        $status = proc_close($worker['proc']);
+
+        return $log !== '' ? $log : "Worker exited with status {$status}";
     }
 
     /** Forwards worker STDERR (PHP warnings, uncaught fatals) and keeps its pipe drained. */
     private function drainStderr(): void
     {
-        foreach ($this->workers as $worker) {
+        foreach ($this->workers as $i => $worker) {
             $chunk = @stream_get_contents($worker['stderr']);
             if ($chunk !== false && $chunk !== '') {
                 fwrite(STDERR, $chunk);
+                $this->workers[$i]['stderrLog'] .= $chunk;
             }
         }
     }
@@ -225,7 +258,8 @@ class Controller
             return;
         }
 
-        $this->workers[$i]['busy'] = true;
+        $this->workers[$i]['item'] = $item;
+        $this->workers[$i]['stderrLog'] = '';
 
         fwrite($this->workers[$i]['stdin'], json_encode([
             'type' => 'run',
@@ -240,7 +274,7 @@ class Controller
     private function anyBusy(): bool
     {
         foreach ($this->workers as $worker) {
-            if ($worker['busy']) {
+            if ($worker['item'] !== null) {
                 return true;
             }
         }

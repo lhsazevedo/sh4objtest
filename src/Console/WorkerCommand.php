@@ -32,6 +32,10 @@ class WorkerCommand extends Command
             return true;
         });
 
+        // A fatal error kills the worker; the controller reports its STDERR.
+        ini_set('display_errors', 'stderr');
+        ini_set('log_errors', '0');
+
         $stdin = fopen('php://stdin', 'r');
         if ($stdin === false) {
             return Command::FAILURE;

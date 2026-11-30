@@ -16,6 +16,14 @@ class Runner
     /** @var array<string, array{0: ParsedObject, 1: string}> keyed by object file path */
     private static array $linkedObjectCache = [];
 
+    /** @var array<string, ObjectResult> */
+    private array $objectResults = [];
+    /** @var array{testFile: string, objectFile: string, success: bool, tests: array{name: string, status: string, message: string}[], error?: string}[] */
+    private array $files = [];
+    private bool $success = true;
+    /** @var ?array{testFile: string, objectFile: string} */
+    private ?array $currentItem = null;
+
     public function __construct(
         private EventListener $events,
         private bool $shouldOutputDisasm = false,
@@ -132,28 +140,19 @@ class Runner
     {
         $workItems = self::collectWorkItems($suiteFile, $testCaseFilter);
 
-        /** @var array<string, ObjectResult> */
-        $objectResults = [];
-        $files = [];
-        $success = true;
+        $this->objectResults = [];
+        $this->files = [];
+        $this->success = true;
 
         $this->events->onSuiteStarted(count($workItems));
 
         foreach ($workItems as $item) {
+            $this->currentItem = $item;
+
             try {
                 $fileResult = $this->runFile($item['testFile'], $item['objectFile']);
             } catch (\Throwable $e) {
-                $this->events->onFileError($item['testFile'], $item['objectFile'], $e->getMessage());
-                $this->events->onFileFinished($item['testFile'], $item['objectFile'], false);
-
-                $files[] = [
-                    'testFile' => $item['testFile'],
-                    'objectFile' => $item['objectFile'],
-                    'success' => false,
-                    'tests' => [],
-                    'error' => $e->getMessage(),
-                ];
-                $success = false;
+                $this->recordError($e->getMessage());
 
                 if ($this->failFast) {
                     break;
@@ -162,11 +161,11 @@ class Runner
                 continue;
             }
 
-            $objectResults[$item['objectFile']] ??= new ObjectResult($item['objectFile']);
-            $objectResults[$item['objectFile']]->mergeCoverage($fileResult->coverage);
+            $this->objectResults[$item['objectFile']] ??= new ObjectResult($item['objectFile']);
+            $this->objectResults[$item['objectFile']]->mergeCoverage($fileResult->coverage);
 
             $fileSuccess = $fileResult->isSuccessful();
-            $files[] = [
+            $this->files[] = [
                 'testFile' => $item['testFile'],
                 'objectFile' => $item['objectFile'],
                 'success' => $fileSuccess,
@@ -176,7 +175,7 @@ class Runner
             $this->events->onFileFinished($item['testFile'], $item['objectFile'], $fileSuccess);
 
             if (!$fileSuccess) {
-                $success = false;
+                $this->success = false;
 
                 if ($this->failFast) {
                     break;
@@ -184,7 +183,48 @@ class Runner
             }
         }
 
-        $result = new SuiteResult($success, $objectResults, $files);
+        $this->currentItem = null;
+
+        return $this->finishSuite();
+    }
+
+    /**
+     * Ends a suite whose running file hit a fatal error, which runSuite()
+     * can't catch (a redeclared method, out of memory). For a shutdown
+     * function; null if no file was running.
+     */
+    public function abortSuite(string $message): ?SuiteResult
+    {
+        if ($this->currentItem === null) {
+            return null;
+        }
+
+        $this->recordError($message);
+        $this->currentItem = null;
+
+        return $this->finishSuite();
+    }
+
+    private function recordError(string $message): void
+    {
+        ['testFile' => $testFile, 'objectFile' => $objectFile] = $this->currentItem;
+
+        $this->events->onFileError($testFile, $objectFile, $message);
+        $this->events->onFileFinished($testFile, $objectFile, false);
+
+        $this->files[] = [
+            'testFile' => $testFile,
+            'objectFile' => $objectFile,
+            'success' => false,
+            'tests' => [],
+            'error' => $message,
+        ];
+        $this->success = false;
+    }
+
+    private function finishSuite(): SuiteResult
+    {
+        $result = new SuiteResult($this->success, $this->objectResults, $this->files);
         $this->events->onSuiteFinished($result);
 
         return $result;

@@ -101,6 +101,22 @@ class SuiteCommand extends Command
                 callBlocklist: $callBlocklist,
             );
 
+            // A fatal error in a test file ends the process before runSuite()
+            // returns; report it from here. PHP's own message goes to stderr,
+            // off --format=json's stdout.
+            ini_set('display_errors', 'stderr');
+            register_shutdown_function(function () use ($runner, $output, $format, $input, $shouldTrackCoverage, $coverageFull, $sourcePaths, $suiteDir): void {
+                $error = error_get_last();
+                if ($error === null || !($error['type'] & (E_ERROR | E_PARSE | E_CORE_ERROR | E_COMPILE_ERROR | E_USER_ERROR))) {
+                    return;
+                }
+
+                $result = $runner->abortSuite("{$error['message']} in {$error['file']}:{$error['line']}");
+                if ($result !== null) {
+                    $this->printResult($output, $result, $format, $input->getOption('output'), $shouldTrackCoverage, $coverageFull, $sourcePaths, $suiteDir);
+                }
+            });
+
             $result = $runner->runSuite($suiteFile, $testCaseFilter);
         }
 
