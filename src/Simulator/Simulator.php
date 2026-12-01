@@ -1227,6 +1227,23 @@ class Simulator
                 }
                 return new GenericOperation($instruction, $opcode);
 
+            // STS.L MACL,@-<REG_N>
+            case 0x4012:
+                $n = getN($instruction);
+                $this->emitDisasm("STS.L", ["MACL", "@-R$n"]);
+                $address = $this->registers[$n]->sub(4);
+                $this->memory->writeUInt32($address->value, U32::of($this->macl));
+                $this->writeRegister($n, $address);
+                return new GenericOperation($instruction, $opcode);
+
+            // LDS.L @<REG_N>+,MACL
+            case 0x4016:
+                $n = getN($instruction);
+                $this->emitDisasm("LDS.L", ["@R$n+", "MACL"]);
+                $this->macl = $this->memory->readUInt32($this->registers[$n]->value)->value;
+                $this->registers[$n] = $this->registers[$n]->add(4);
+                return new GenericOperation($instruction, $opcode);
+
             // SHLL8  Rn;
             case 0x4018:
                 $n = getN($instruction);

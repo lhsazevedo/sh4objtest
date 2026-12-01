@@ -380,6 +380,32 @@ class SimulatorTest extends TestCase
         $this->assertSame(0xdeadbeef, $simulator->getMemory()->readUInt32(0xfc)->value);
     }
 
+    public function testMaclSaveAndRestoreThroughTheStack(): void
+    {
+        $simulator = new Simulator(new BinaryMemory(1024, randomize: false));
+        $simulator->setRegister(1, U32::of(7));
+        $simulator->setRegister(2, U32::of(6));
+        $simulator->setRegister(15, U32::of(0x100));
+
+        // MULS.W R1,R2: MACL = 42
+        $simulator->executeInstruction(U16::of(0x221f));
+        // STS.L MACL,@-R15 (0100nnnn00010010, n=15)
+        $simulator->executeInstruction(U16::of(0x4f12));
+
+        $this->assertSame(0xfc, $simulator->getRegister(15)->value);
+        $this->assertSame(42, $simulator->getMemory()->readUInt32(0xfc)->value);
+
+        // MULS.W R2,R2: MACL = 36
+        $simulator->executeInstruction(U16::of(0x222f));
+        // LDS.L @R15+,MACL (0100mmmm00010110, m=15)
+        $simulator->executeInstruction(U16::of(0x4f16));
+        // STS MACL,R3
+        $simulator->executeInstruction(U16::of(0x031a));
+
+        $this->assertSame(0x100, $simulator->getRegister(15)->value);
+        $this->assertSame(42, $simulator->getRegister(3)->value);
+    }
+
     public function testMovBPreDecrementStoreIsAWrite(): void
     {
         $simulator = new Simulator(new BinaryMemory(1024, randomize: false));
