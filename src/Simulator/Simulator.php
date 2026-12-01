@@ -662,6 +662,22 @@ class Simulator
                 $this->writeRegister($n, $this->registers[$m]->negate());
                 return new GenericOperation($instruction, $opcode);
 
+            // SWAP.B <REG_M>,<REG_N>
+            case 0x6008:
+                [$n, $m] = getNM($instruction);
+                $this->emitDisasm("SWAP.B", ["R$m","R$n"]);
+                $v = $this->registers[$m]->value;
+                $this->writeRegister($n, U32::of(($v & 0xffff0000) | (($v & 0xff) << 8) | (($v >> 8) & 0xff)));
+                return new GenericOperation($instruction, $opcode);
+
+            // SWAP.W <REG_M>,<REG_N>
+            case 0x6009:
+                [$n, $m] = getNM($instruction);
+                $this->emitDisasm("SWAP.W", ["R$m","R$n"]);
+                $v = $this->registers[$m]->value;
+                $this->writeRegister($n, U32::of((($v << 16) & 0xffff0000) | (($v >> 16) & 0xffff)));
+                return new GenericOperation($instruction, $opcode);
+
             // EXTU.B <REG_M>,<REG_N>
             case 0x600c:
                 [$n, $m] = getNM($instruction);

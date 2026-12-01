@@ -380,6 +380,28 @@ class SimulatorTest extends TestCase
         $this->assertSame(0xdeadbeef, $simulator->getMemory()->readUInt32(0xfc)->value);
     }
 
+    public function testSwapB(): void
+    {
+        $simulator = new Simulator(new BinaryMemory(1024, randomize: false));
+        $simulator->setRegister(13, U32::of(0x12345678));
+
+        // SWAP.B R13,R5 (0110nnnnmmmm1000)
+        $simulator->executeInstruction(U16::of(0x65d8));
+
+        $this->assertSame(0x12347856, $simulator->getRegister(5)->value);
+    }
+
+    public function testSwapW(): void
+    {
+        $simulator = new Simulator(new BinaryMemory(1024, randomize: false));
+        $simulator->setRegister(13, U32::of(0x12345678));
+
+        // SWAP.W R13,R5 (0110nnnnmmmm1001)
+        $simulator->executeInstruction(U16::of(0x65d9));
+
+        $this->assertSame(0x56781234, $simulator->getRegister(5)->value);
+    }
+
     public function testFsqrt(): void
     {
         $simulator = new Simulator(new BinaryMemory(1024, randomize: false));
