@@ -76,6 +76,23 @@ class LinkerTest extends TestCase
         $this->assertSame('_ReplayCodecInit', self::symbolAt($unit, 0)->name);
     }
 
+    public function testExportedAssemblerLabelMatchingBlocklistIsNotCallable(): void
+    {
+        $unit = self::unit('A_SH');
+        $unit->sections[self::CODE]->addExport(new ExportSymbol('_loc_0c065366', self::CODE, 0, 0x10));
+        $unit->addDebugSymbol(self::staticSymbol(Stype::Label, '_loc_0c065366', self::CODE, 0x10));
+
+        $this->assertFalse(self::symbolAt($unit, 0x10, ['/_loc_0c/'])->callable);
+    }
+
+    public function testExportedAssemblerFunctionIsCallable(): void
+    {
+        $unit = self::unit('A_SH');
+        $unit->sections[self::CODE]->addExport(new ExportSymbol('_getBit', self::CODE, 0, 0x10));
+
+        $this->assertTrue(self::symbolAt($unit, 0x10, ['/_loc_0c/'])->callable);
+    }
+
     /** @param string[] $callBlocklist */
     private static function symbolAt(UnitHeader $unit, int $address, array $callBlocklist = []): Symbol
     {

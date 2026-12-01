@@ -50,7 +50,8 @@ class Linker
 
         foreach ($object->unit->sections as $section) {
             foreach ($section->exports as $export) {
-                $symbols->addSymbol(new Symbol($export->name, U32::of($export->linkedAddress), callable: true));
+                $callable = $object->unit->isCompiled() || !self::isBlocklisted($export->name, $callBlocklist);
+                $symbols->addSymbol(new Symbol($export->name, U32::of($export->linkedAddress), $callable));
                 $entryPoints[$export->name] ??= $export->offset;
             }
         }
@@ -126,13 +127,21 @@ class Linker
             return false;
         }
 
+        return !self::isBlocklisted($linkedName, $callBlocklist);
+    }
+
+    /**
+     * @param string[] $callBlocklist
+     */
+    private static function isBlocklisted(string $name, array $callBlocklist): bool
+    {
         foreach ($callBlocklist as $pattern) {
-            if (preg_match($pattern, $linkedName) === 1) {
-                return false;
+            if (preg_match($pattern, $name) === 1) {
+                return true;
             }
         }
 
-        return true;
+        return false;
     }
 
     /**
