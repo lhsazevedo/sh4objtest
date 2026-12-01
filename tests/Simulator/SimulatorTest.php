@@ -380,6 +380,17 @@ class SimulatorTest extends TestCase
         $this->assertSame(0xdeadbeef, $simulator->getMemory()->readUInt32(0xfc)->value);
     }
 
+    public function testFsqrt(): void
+    {
+        $simulator = new Simulator(new BinaryMemory(1024, randomize: false));
+        $simulator->setFloatRegister(3, 6.25);
+
+        // FSQRT FR3 (1111nnnn01101101, n=3)
+        $simulator->executeInstruction(U16::of(0xf36d));
+
+        $this->assertSame(2.5, $simulator->getFloatRegister(3));
+    }
+
     public function testMaclSaveAndRestoreThroughTheStack(): void
     {
         $simulator = new Simulator(new BinaryMemory(1024, randomize: false));

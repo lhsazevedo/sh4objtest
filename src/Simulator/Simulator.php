@@ -1365,6 +1365,13 @@ class Simulator
                 $this->writeFloatRegister($n, abs($this->fregisters[$n]));
                 return new GenericOperation($instruction, $opcode);
 
+            // FSQRT <FREG_N>
+            case 0xf06d:
+                $n = getN($instruction);
+                $this->emitDisasm("FSQRT", ["FR$n"]);
+                $this->writeFloatRegister($n, sqrt($this->fregisters[$n]));
+                return new GenericOperation($instruction, $opcode);
+
             // FLDI0
             case 0xf08d:
                 // TODO
