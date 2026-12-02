@@ -69,13 +69,14 @@ class RunnerTest extends TestCase
         }
         file_put_contents("$dir/suite.php", '<?php return ["groups" => [["tests" => '
             . '["io/a.php", "io/b.php", "io_old/a.php", "io_old/b.php"], "objects" => ["a.obj"]]]];');
+        // The filter is a realpath(), as SuiteCommand passes it.
         $tests = fn (?string $filter) => array_column(Runner::collectWorkItems("$dir/suite.php", $filter), 'testFile');
+        $io = realpath("$dir/io");
 
         try {
-            $this->assertSame(["$dir/io/a.php", "$dir/io/b.php"], $tests("$dir/io"));
-            $this->assertSame(["$dir/io/a.php", "$dir/io/b.php"], $tests("$dir/io/"));
-            $this->assertSame(["$dir/io/b.php"], $tests("$dir/io/b.php"));
-            $this->assertSame([], $tests("$dir/io/c.php"));
+            $this->assertSame([realpath("$dir/io/a.php"), realpath("$dir/io/b.php")], $tests($io));
+            $this->assertSame([realpath("$dir/io/b.php")], $tests(realpath("$dir/io/b.php")));
+            $this->assertSame([], $tests($io . DIRECTORY_SEPARATOR . 'c.php'));
             $this->assertCount(4, $tests(null));
         } finally {
             unlink("$dir/suite.php");

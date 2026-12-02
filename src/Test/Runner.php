@@ -244,7 +244,7 @@ class Runner
      * Flattens a suite file's groups into the (testFile, objectFile) pairs
      * that need to run — the cartesian product of each group's objects and
      * tests. Shared by sequential runSuite() and the parallel Controller so
-     * both dispatch identical work. $testCaseFilter, an absolute path, keeps
+     * both dispatch identical work. $testCaseFilter, a realpath(), keeps
      * the tests that are that file or under that directory.
      *
      * @return array{testFile: string, objectFile: string}[]
