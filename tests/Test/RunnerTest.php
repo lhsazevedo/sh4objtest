@@ -59,6 +59,35 @@ class RunnerTest extends TestCase
         $this->assertSame("$dir/out/a.obj", $items[0]['objectFile']);
     }
 
+    public function testFilterKeepsTheFileOrTheDirectoryItNames(): void
+    {
+        $dir = sys_get_temp_dir() . '/runner-test-' . uniqid();
+        foreach (['io', 'io_old'] as $sub) {
+            mkdir("$dir/$sub", recursive: true);
+            touch("$dir/$sub/a.php");
+            touch("$dir/$sub/b.php");
+        }
+        file_put_contents("$dir/suite.php", '<?php return ["groups" => [["tests" => '
+            . '["io/a.php", "io/b.php", "io_old/a.php", "io_old/b.php"], "objects" => ["a.obj"]]]];');
+        $tests = fn (?string $filter) => array_column(Runner::collectWorkItems("$dir/suite.php", $filter), 'testFile');
+
+        try {
+            $this->assertSame(["$dir/io/a.php", "$dir/io/b.php"], $tests("$dir/io"));
+            $this->assertSame(["$dir/io/a.php", "$dir/io/b.php"], $tests("$dir/io/"));
+            $this->assertSame(["$dir/io/b.php"], $tests("$dir/io/b.php"));
+            $this->assertSame([], $tests("$dir/io/c.php"));
+            $this->assertCount(4, $tests(null));
+        } finally {
+            unlink("$dir/suite.php");
+            foreach (['io', 'io_old'] as $sub) {
+                unlink("$dir/$sub/a.php");
+                unlink("$dir/$sub/b.php");
+                rmdir("$dir/$sub");
+            }
+            rmdir($dir);
+        }
+    }
+
     private static function unit(): UnitHeader
     {
         return new UnitHeader(new BinaryReader(

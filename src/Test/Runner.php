@@ -136,10 +136,9 @@ class Runner
         return $result;
     }
 
-    public function runSuite(string $suiteFile, ?string $testCaseFilter): SuiteResult
+    /** @param array{testFile: string, objectFile: string}[] $workItems */
+    public function runSuite(array $workItems): SuiteResult
     {
-        $workItems = self::collectWorkItems($suiteFile, $testCaseFilter);
-
         $this->objectResults = [];
         $this->files = [];
         $this->success = true;
@@ -245,7 +244,8 @@ class Runner
      * Flattens a suite file's groups into the (testFile, objectFile) pairs
      * that need to run — the cartesian product of each group's objects and
      * tests. Shared by sequential runSuite() and the parallel Controller so
-     * both dispatch identical work.
+     * both dispatch identical work. $testCaseFilter, an absolute path, keeps
+     * the tests that are that file or under that directory.
      *
      * @return array{testFile: string, objectFile: string}[]
      */
@@ -259,8 +259,7 @@ class Runner
             foreach ($group['objects'] as $object) {
                 foreach ($group['tests'] as $test) {
                     $filePath = realpath("$suiteDir/$test");
-                    // TODO: Filter files before running tests, and error if no files are found.
-                    if ($testCaseFilter && !str_starts_with($filePath, $testCaseFilter)) {
+                    if ($testCaseFilter !== null && !self::isUnder($filePath, $testCaseFilter)) {
                         continue;
                     }
 
@@ -273,6 +272,13 @@ class Runner
         }
 
         return $items;
+    }
+
+    private static function isUnder(string|false $path, string $filter): bool
+    {
+        $dir = rtrim($filter, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
+
+        return $path === $filter || str_starts_with((string) $path, $dir);
     }
 
     public static function linkObject(ParsedObject $object): string {

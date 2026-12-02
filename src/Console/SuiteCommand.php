@@ -35,7 +35,8 @@ class SuiteCommand extends Command
             ->addOption('workers', null, InputOption::VALUE_REQUIRED, 'Number of parallel worker processes (default: number of CPU cores). Only meaningful with --parallel')
             ->addOption('format', null, InputOption::VALUE_REQUIRED, 'Output format: "pretty" or "json"', 'pretty')
             ->addOption('output', 'o', InputOption::VALUE_REQUIRED, 'Write --format=json output to this file instead of stdout')
-            ->addArgument('testcase', InputArgument::OPTIONAL, 'The test case to run');
+            ->addOption('list', null, InputOption::VALUE_NONE, 'List the test files and objects that would run, without running them')
+            ->addArgument('testcase', InputArgument::OPTIONAL, 'A test file, or a directory of them, to run alone');
     }
 
     public function execute(InputInterface $input, OutputInterface $output): int
@@ -68,7 +69,25 @@ class SuiteCommand extends Command
         $shouldTrackCoverage = (bool) $input->getOption('coverage');
         $coverageFull = (bool) $input->getOption('coverage-full');
         $failFast = (bool) $input->getOption('fail-fast');
-        $testCaseFilter = $input->getArgument('testcase');
+        $testCaseFilter = null;
+        if (($testCase = $input->getArgument('testcase')) !== null) {
+            $testCaseFilter = realpath($testCase);
+            if ($testCaseFilter === false) {
+                $output->writeln("<error>No such test file or directory: {$testCase}</error>");
+                return Command::INVALID;
+            }
+        }
+
+        $workItems = Runner::collectWorkItems($suiteFile, $testCaseFilter);
+        if ($testCaseFilter !== null && $workItems === []) {
+            $output->writeln("<error>No test in the suite is {$testCase} or under it.</error>");
+            return Command::FAILURE;
+        }
+
+        if ($input->getOption('list')) {
+            $this->printWorkItems($output, $workItems, $format);
+            return Command::SUCCESS;
+        }
 
         // json output is a single document printed at the end; live per-test
         // console lines would otherwise interleave with (or precede) it.
@@ -90,7 +109,6 @@ class SuiteCommand extends Command
                 return Command::FAILURE;
             }
 
-            $workItems = Runner::collectWorkItems($suiteFile, $testCaseFilter);
             $controller = new Controller($events, $binPath, $workerCount, $shouldTrackCoverage, $failFast, $callBlocklist);
             $result = $controller->run($workItems);
         } else {
@@ -113,7 +131,7 @@ class SuiteCommand extends Command
                 }
             });
 
-            $result = $runner->runSuite($suiteFile, $testCaseFilter);
+            $result = $runner->runSuite($workItems);
         }
 
         $this->printResult($output, $result, $format, $input->getOption('output'), $shouldTrackCoverage, $coverageFull, $sourcePaths, $suiteDir);
@@ -133,6 +151,19 @@ class SuiteCommand extends Command
         }
 
         return realpath($argv0);
+    }
+
+    /** @param array{testFile: string, objectFile: string}[] $workItems */
+    private function printWorkItems(OutputInterface $output, array $workItems, string $format): void
+    {
+        if ($format === 'json') {
+            $output->write(json_encode($workItems, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n");
+            return;
+        }
+
+        foreach ($workItems as $item) {
+            $output->writeln("{$item['testFile']}  {$item['objectFile']}", OutputInterface::OUTPUT_RAW);
+        }
     }
 
     /** @param array<string,string> $sourcePaths */
