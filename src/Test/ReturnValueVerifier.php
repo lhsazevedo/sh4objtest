@@ -11,11 +11,11 @@ use Lhsazevedo\Sh4ObjTest\Simulator\Simulator;
 class ReturnValueVerifier
 {
     /**
-     * Verifies R0 (int), FR0 (float) or the return area (struct) against
+     * Verifies R0 (int, or the C string it points to), FR0 (float) or the return area (struct) against
      * $expected, and returns a human-readable "Returned ..." message for the
      * fulfilled expectation.
      */
-    public function verify(Simulator $simulator, int|float|Struct $expected, ?int $returnArea = null): string
+    public function verify(Simulator $simulator, int|float|string|Struct $expected, ?int $returnArea = null): string
     {
         if ($expected instanceof Struct) {
             if ($returnArea === null) {
@@ -31,6 +31,18 @@ class ReturnValueVerifier
             }
 
             return "Returned struct 0x$expectedBytes";
+        }
+
+        if (is_string($expected)) {
+            $address = $simulator->getRegister(0)->value;
+            $actual = $simulator->getMemory()->readString($address);
+
+            if ($actual !== $expected) {
+                $hex = dechex($address);
+                throw new ExpectationException("Unexpected returned char*. Expected \"$expected\", got \"$actual\" (at 0x$hex)");
+            }
+
+            return "Returned string \"$expected\"";
         }
 
         if (is_int($expected)) {

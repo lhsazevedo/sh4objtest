@@ -9,6 +9,6 @@ use Lhsazevedo\Sh4ObjTest\Simulator\Arguments\Struct;
 class ReturnExpectation extends AbstractExpectation
 {
     public function __construct(
-        public readonly int|float|Struct $value,
+        public readonly int|float|string|Struct $value,
     ) {}
 }

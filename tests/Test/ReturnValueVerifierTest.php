@@ -37,6 +37,28 @@ class ReturnValueVerifierTest extends TestCase
         (new ReturnValueVerifier())->verify($simulator, 2);
     }
 
+    public function testStringReturnPasses(): void
+    {
+        $simulator = $this->simulator();
+        $simulator->getMemory()->writeBytes(0x100, "hello\0");
+        $simulator->setRegister(0, U32::of(0x100));
+
+        $message = (new ReturnValueVerifier())->verify($simulator, 'hello');
+
+        $this->assertSame('Returned string "hello"', $message);
+    }
+
+    public function testStringReturnThrowsOnMismatch(): void
+    {
+        $simulator = $this->simulator();
+        $simulator->getMemory()->writeBytes(0x100, "hello\0");
+        $simulator->setRegister(0, U32::of(0x100));
+
+        $this->expectException(ExpectationException::class);
+        $this->expectExceptionMessage('Unexpected returned char*. Expected "world", got "hello" (at 0x100)');
+        (new ReturnValueVerifier())->verify($simulator, 'world');
+    }
+
     public function testFloatReturnPasses(): void
     {
         $simulator = $this->simulator();

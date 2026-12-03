@@ -359,7 +359,7 @@ class TestCase
         return $this;
     }
 
-    protected function shouldReturn(int|float|Struct $value): void
+    protected function shouldReturn(int|float|string|Struct $value): void
     {
         $this->expectations[] = new ReturnExpectation($value);
     }
