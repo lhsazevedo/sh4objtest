@@ -23,6 +23,28 @@ class CoverageTracker
      */
     private array $accessAddresses = [];
 
+    /**
+     * @param array<array{int, int}>|null $ranges Linked [from, to) address
+     *     ranges of the object's sections. Addresses outside them are never
+     *     reported, so they are not recorded. Null records everything.
+     */
+    public function __construct(private ?array $ranges = null) {}
+
+    private function isTracked(int $address): bool
+    {
+        if ($this->ranges === null) {
+            return true;
+        }
+
+        foreach ($this->ranges as [$from, $to]) {
+            if ($address >= $from && $address < $to) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public function logRead(int $address, int $size): void
     {
         $this->logAccess($address, $size);
@@ -36,14 +58,18 @@ class CoverageTracker
     private function logAccess(int $address, int $size): void
     {
         for ($i = 0; $i < $size; $i++) {
-            $this->accessAddresses[$address + $i] = true;
+            if ($this->isTracked($address + $i)) {
+                $this->accessAddresses[$address + $i] = true;
+            }
         }
     }
 
     public function logExecute(int $address, int $size): void
     {
         for ($i = 0; $i < $size; $i++) {
-            $this->executeAddresses[$address + $i] = true;
+            if ($this->isTracked($address + $i)) {
+                $this->executeAddresses[$address + $i] = true;
+            }
         }
     }
 

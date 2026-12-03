@@ -110,6 +110,10 @@ class Linker
             $symbols,
             $unresolved,
             $entryPoints,
+            array_map(
+                fn ($section) => [$section->linkedAddress, $section->linkedAddress + $section->length],
+                array_values(array_filter($object->unit->sections, fn ($section) => $section->linkedAddress !== null)),
+            ),
         );
     }
 

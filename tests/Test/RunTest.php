@@ -13,10 +13,12 @@ use Lhsazevedo\Sh4ObjTest\Test\Expectations\AbstractExpectation;
 use Lhsazevedo\Sh4ObjTest\Test\Expectations\CallCommand;
 use Lhsazevedo\Sh4ObjTest\Test\Expectations\CallExpectation;
 use Lhsazevedo\Sh4ObjTest\Test\Expectations\ReturnExpectation;
+use Lhsazevedo\Sh4ObjTest\Test\Expectations\WriteExpectation;
 use Lhsazevedo\Sh4ObjTest\Test\LinkedProgram;
 use Lhsazevedo\Sh4ObjTest\Test\MemoryInitialization;
 use Lhsazevedo\Sh4ObjTest\Test\NullEventListener;
 use Lhsazevedo\Sh4ObjTest\Test\Run;
+use Lhsazevedo\Sh4ObjTest\Test\RunResult;
 use Lhsazevedo\Sh4ObjTest\Test\TestCaseDTO;
 use PHPUnit\Framework\TestCase;
 
@@ -30,6 +32,23 @@ class RunTest extends TestCase
         0x000b, // RTS
         0xe007, // MOV #7,R0
     ];
+
+    public function testCoverageIgnoresAddressesOutsideTheSections(): void
+    {
+        // MOV.L R4,@R4; RTS; MOV R4,R0, writing 0x100000, outside the program
+        $result = $this->runWithMemory(
+            ['_f' => 0],
+            [0x2442, 0x000b, 0x6043],
+            [],
+            (new CallCommand('_f'))->with(0x100000),
+            new WriteExpectation(0x100000, 0x100000, 32),
+            new ReturnExpectation(0x100000),
+        );
+
+        $data = $result->coverage->toArray();
+        $this->assertSame([0, 1, 2, 3, 4, 5], $data['execute']);
+        $this->assertSame([], $data['access']);
+    }
 
     public function testNegativeRegisterArgumentIsTwosComplement(): void
     {
@@ -346,7 +365,7 @@ class RunTest extends TestCase
      * @param int[] $code
      * @param MemoryInitialization[] $initializations
      */
-    private function runWithMemory(array $entries, array $code, array $initializations, AbstractExpectation ...$expectations): void
+    private function runWithMemory(array $entries, array $code, array $initializations, AbstractExpectation ...$expectations): RunResult
     {
         $symbols = new SymbolTable();
         foreach ($entries as $name => $address) {
@@ -358,9 +377,10 @@ class RunTest extends TestCase
             $symbols,
             [],
             $entries,
+            [[0, count($code) * 2]],
         );
 
-        (new Run(
+        return (new Run(
             new NullEventListener(),
             new TestCaseDTO(
                 name: 'test',

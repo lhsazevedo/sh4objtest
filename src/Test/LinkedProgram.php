@@ -24,6 +24,9 @@ readonly class LinkedProgram
 
         /** @var array<string, int> Exported symbol name => entry address. */
         private array $entryPoints,
+
+        /** @var array<array{int, int}> Linked [from, to) range of each section. */
+        public array $sectionRanges,
     ) {}
 
     public function resolveEntryAddress(string $name): ?int

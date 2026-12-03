@@ -49,7 +49,7 @@ class Run
         private ReturnValueVerifier $returnValueVerifier = new ReturnValueVerifier(),
     )
     {
-        $this->coverage = new CoverageTracker();
+        $this->coverage = new CoverageTracker($this->testCase->linkedProgram->sectionRanges);
     }
 
     public function run(): RunResult
