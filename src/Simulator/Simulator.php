@@ -1503,11 +1503,21 @@ class Simulator
 
     public function setFloatRegister(int $n, float $value): void
     {
-        $this->fregisters[$n] = $value;
+        $this->fregisters[$n] = self::roundToSingle($value);
+    }
+
+    /**
+     * Rounds to float32 (nearest-even), as the SH4 does for every FPSCR.PR = 0
+     * result. Double precision (PR = 1) is not simulated.
+     */
+    private static function roundToSingle(float $value): float
+    {
+        return unpack('f', pack('f', $value))[1];
     }
 
     private function writeFloatRegister(int $n, float $value): void
     {
+        $value = self::roundToSingle($value);
         $this->fregisters[$n] = $value;
 
         $this->emitAddLog("FR$n=$value");

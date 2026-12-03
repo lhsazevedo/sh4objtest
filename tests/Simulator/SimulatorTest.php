@@ -413,6 +413,77 @@ class SimulatorTest extends TestCase
         $this->assertSame(2.5, $simulator->getFloatRegister(3));
     }
 
+    public function testFmulRoundsToSingle(): void
+    {
+        $simulator = new Simulator(new BinaryMemory(1024, randomize: false));
+        $simulator->setFloatRegister(1, 400.0);
+        $simulator->setFloatRegister(2, 0.45);
+
+        // FMUL FR2,FR1 (1111nnnnmmmm0010, n=1, m=2)
+        $simulator->executeInstruction(U16::of(0xf122));
+        // FTRC FR1,FPUL (1111nnnn00111101)
+        $simulator->executeInstruction(U16::of(0xf13d));
+        // STS FPUL,R3 (0000nnnn01011010)
+        $simulator->executeInstruction(U16::of(0x035a));
+
+        $this->assertSame(180.0, $simulator->getFloatRegister(1));
+        $this->assertSame(180, $simulator->getRegister(3)->value);
+    }
+
+    public function testFmacChainRoundsEachStep(): void
+    {
+        $simulator = new Simulator(new BinaryMemory(1024, randomize: false));
+        // 16777216 + 1 is not representable in float32 and ties to even.
+        $simulator->setFloatRegister(0, 1.0);
+        $simulator->setFloatRegister(1, 1.0);
+        $simulator->setFloatRegister(2, 16777216.0);
+
+        // FMAC FR0,FR1,FR2 (1111nnnnmmmm1110, n=2, m=1) twice
+        $simulator->executeInstruction(U16::of(0xf21e));
+        $simulator->executeInstruction(U16::of(0xf21e));
+
+        $this->assertSame(16777216.0, $simulator->getFloatRegister(2));
+
+        // 0.1f * 0.1f + 0.1f, rounded once per FMAC
+        $simulator->setFloatRegister(0, 0.1);
+        $simulator->setFloatRegister(1, 0.1);
+        $simulator->setFloatRegister(2, 0.1);
+        $simulator->executeInstruction(U16::of(0xf21e));
+        $expected = unpack('f', pack('f', 0.1 + 0.1 * 0.1))[1];
+        $this->assertSame($expected, $simulator->getFloatRegister(2));
+        $this->assertSame(0.10999999940395355, $simulator->getFloatRegister(2));
+    }
+
+    public function testFdivRoundsToSingle(): void
+    {
+        $simulator = new Simulator(new BinaryMemory(1024, randomize: false));
+        $simulator->setFloatRegister(1, 1.0);
+        $simulator->setFloatRegister(2, 3.0);
+
+        // FDIV FR2,FR1 (1111nnnnmmmm0011, n=1, m=2)
+        $simulator->executeInstruction(U16::of(0xf123));
+
+        $this->assertSame(0.3333333432674408, $simulator->getFloatRegister(1));
+    }
+
+    public function testStoredFloatReloadsUnchanged(): void
+    {
+        $simulator = new Simulator(new BinaryMemory(1024, randomize: false));
+        $simulator->setRegister(4, U32::of(0x100));
+        $simulator->setFloatRegister(1, 1.0);
+        $simulator->setFloatRegister(2, 3.0);
+        // FDIV FR2,FR1
+        $simulator->executeInstruction(U16::of(0xf123));
+        $before = $simulator->getFloatRegister(1);
+
+        // FMOV.S FR1,@R4 (1111nnnnmmmm1010, n=4, m=1)
+        $simulator->executeInstruction(U16::of(0xf41a));
+        // FMOV.S @R4,FR5 (1111nnnnmmmm1000, n=5, m=4)
+        $simulator->executeInstruction(U16::of(0xf548));
+
+        $this->assertSame($before, $simulator->getFloatRegister(5));
+    }
+
     public function testMaclSaveAndRestoreThroughTheStack(): void
     {
         $simulator = new Simulator(new BinaryMemory(1024, randomize: false));
