@@ -32,8 +32,11 @@ use Lhsazevedo\Sh4ObjTest\Test\Expectations\WriteExpectation;
  */
 class ExpectationMatcher
 {
-    /** @var AbstractExpectation[] */
+    /** @var array<int, AbstractExpectation> */
     private array $pending;
+
+    /** Index of the next pending expectation; array_shift would reindex the queue on every match. */
+    private int $next = 0;
 
     /**
      * @param AbstractExpectation[] $expectations
@@ -56,28 +59,33 @@ class ExpectationMatcher
         private \Closure $onInfo,
     )
     {
-        $this->pending = $expectations;
+        $this->pending = array_values($expectations);
     }
 
     public function peek(): AbstractExpectation|false
     {
-        return reset($this->pending);
+        return $this->pending[$this->next] ?? false;
     }
 
     public function shift(): ?AbstractExpectation
     {
-        return array_shift($this->pending);
+        if (!isset($this->pending[$this->next])) {
+            return null;
+        }
+        $expectation = $this->pending[$this->next];
+        unset($this->pending[$this->next++]);
+        return $expectation;
     }
 
     public function isEmpty(): bool
     {
-        return empty($this->pending);
+        return !isset($this->pending[$this->next]);
     }
 
     /** @return AbstractExpectation[] */
     public function remaining(): array
     {
-        return $this->pending;
+        return array_values($this->pending);
     }
 
     public function matchWrite(Simulator $simulator, WriteOperation $instruction): void
