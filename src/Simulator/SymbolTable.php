@@ -11,6 +11,9 @@ class SymbolTable {
      */
     private array $symbols = [];
 
+    /** Sorting on every add made linking a large object quadratic: sort on the first ordered read instead. */
+    private bool $sorted = true;
+
     /**
      * Add a symbol to the map. The first symbol added at an address wins, but
      * a function wins over a label.
@@ -27,10 +30,18 @@ class SymbolTable {
         }
 
         $this->symbols[$address] = $symbol;
-        ksort($this->symbols); // Ensure symbols are sorted by address
+        $this->sorted = false;
+    }
+
+    private function sort(): void {
+        if (!$this->sorted) {
+            ksort($this->symbols);
+            $this->sorted = true;
+        }
     }
 
     public function getSymbolForAddress(U32 $address): ?Symbol {
+        $this->sort();
         $addressValue = $address->value;
         $prevSymbol = null;
 
@@ -54,6 +65,7 @@ class SymbolTable {
      * @return Symbol[]
      */
     public function getSymbols(): array {
+        $this->sort();
         return $this->symbols;
     }
 }
